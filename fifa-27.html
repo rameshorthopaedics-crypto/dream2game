@@ -1,0 +1,1805 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>FIFA 27 — Pitch Sovereign (11v11 World Cup)</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@500;700;800;900&display=swap');
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #050b14;
+      color: #f8fafc;
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+    #stageCanvas {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+    .glass {
+      background: rgba(7, 15, 28, 0.78);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.6);
+    }
+    .hud-pill {
+      background: rgba(6, 13, 24, 0.82);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+    }
+    .wc-gold {
+      background: linear-gradient(135deg, #fde047 0%, #eab308 55%, #a16207 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+    .btn-primary {
+      background: linear-gradient(135deg, #16a34a 0%, #059669 100%);
+      box-shadow: 0 10px 28px rgba(16, 185, 129, 0.35);
+      transition: transform 0.12s ease, filter 0.12s ease;
+    }
+    .btn-primary:hover { filter: brightness(1.08); transform: translateY(-1px); }
+    .btn-primary:active { transform: translateY(1px); }
+    .nation-btn.active {
+      border-color: #22c55e;
+      background: rgba(34, 197, 94, 0.2);
+      box-shadow: 0 0 0 1px rgba(34, 197, 94, 0.5);
+    }
+    .mode-btn.active {
+      border-color: #facc15;
+      background: rgba(250, 204, 21, 0.18);
+      color: #fef08a;
+    }
+    .diff-btn.active {
+      border-color: #38bdf8;
+      background: rgba(56, 189, 248, 0.2);
+      color: #e0f2fe;
+    }
+    @keyframes popIn {
+      0% { transform: scale(0.75); opacity: 0; }
+      70% { transform: scale(1.05); opacity: 1; }
+      100% { transform: scale(1); opacity: 1; }
+    }
+    .goal-pop { animation: popIn 0.32s cubic-bezier(0.22, 1, 0.36, 1) forwards; }
+  </style>
+</head>
+<body>
+  <!-- Primary 3D/2D Stage Canvas -->
+  <canvas id="stageCanvas"></canvas>
+
+  <!-- Boot / Error Diagnostic Banner (only shown if something throws) -->
+  <div id="bootError" class="hidden fixed bottom-3 right-3 z-50 max-w-sm rounded-xl bg-rose-950/95 border border-rose-400/50 px-3.5 py-2.5 text-xs text-rose-100 shadow-2xl">
+    <div class="font-black uppercase tracking-wider text-rose-300 mb-0.5">Runtime Notice</div>
+    <div id="bootErrorMsg" class="break-words"></div>
+  </div>
+
+  <!-- Floating Name Tag Above Controlled Player -->
+  <div id="playerTag" class="hidden fixed z-20 pointer-events-none -translate-x-1/2 -translate-y-full">
+    <div class="px-2 py-0.5 rounded-full bg-slate-950/85 border border-emerald-400/80 shadow-lg flex items-center gap-1 whitespace-nowrap">
+      <span id="playerTagNum" class="text-[10px] font-black text-emerald-300 tabular-nums">#7</span>
+      <span id="playerTagName" class="text-[10px] font-extrabold text-white tracking-wide uppercase">C. RONALDO (C)</span>
+    </div>
+  </div>
+
+  <!-- Ball Carrier / Active Player Badge (Bottom-Left) -->
+  <div id="carrierBadge" class="hidden fixed bottom-3 left-3 z-20 pointer-events-none">
+    <div class="hud-pill rounded-2xl px-3.5 py-2 flex items-center gap-2.5">
+      <span id="carrierSwatch" class="w-3 h-7 rounded-full border border-white/60 shrink-0"></span>
+      <div class="leading-tight">
+        <div id="carrierMeta" class="text-[9px] font-extrabold uppercase tracking-[0.2em] text-white/60">POR • CONTROL</div>
+        <div class="flex items-baseline gap-1.5">
+          <span id="carrierNum" class="text-xs font-black text-emerald-300 tabular-nums">#7</span>
+          <span id="carrierName" class="text-xs sm:text-sm font-black uppercase text-white">C. RONALDO</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Broadcast Top Scoreboard -->
+  <div id="hud" class="hidden fixed top-3 left-1/2 -translate-x-1/2 z-20 pointer-events-none flex flex-col items-center gap-1.5 w-[95vw] max-w-[600px]">
+    <div class="hud-pill rounded-2xl px-3.5 py-2 w-full flex items-center justify-between gap-2">
+      <div class="flex items-center gap-2 min-w-0">
+        <span id="hudHomeSwatch" class="w-3 h-6 rounded-full border border-white/60 shrink-0"></span>
+        <span id="hudHomeAbbr" class="font-black text-xs sm:text-sm tracking-wider truncate">🇵🇹 POR</span>
+      </div>
+      <div class="flex items-center gap-2.5 shrink-0">
+        <span id="hudHomeScore" class="text-xl sm:text-2xl font-black tabular-nums">0</span>
+        <span id="hudClock" class="text-[11px] sm:text-xs font-extrabold tracking-widest px-2.5 py-0.5 rounded-lg bg-white/10 text-emerald-300 tabular-nums">00:00</span>
+        <span id="hudAwayScore" class="text-xl sm:text-2xl font-black tabular-nums">0</span>
+      </div>
+      <div class="flex items-center gap-2 min-w-0 justify-end">
+        <span id="hudAwayAbbr" class="font-black text-xs sm:text-sm tracking-wider truncate">ARG 🇦🇷</span>
+        <span id="hudAwaySwatch" class="w-3 h-6 rounded-full border border-white/60 shrink-0"></span>
+      </div>
+    </div>
+
+    <div class="hud-pill rounded-full px-3 py-1 w-full flex items-center gap-2 text-[10px] font-bold">
+      <span id="hudPossHomeLabel" class="text-white/80 tabular-nums">50%</span>
+      <div class="flex-1 h-1.5 rounded-full bg-white/10 overflow-hidden flex">
+        <div id="hudPossHomeBar" class="h-full bg-emerald-400 transition-all duration-200" style="width:50%"></div>
+        <div id="hudPossAwayBar" class="h-full bg-sky-400 transition-all duration-200" style="width:50%"></div>
+      </div>
+      <span id="hudPossAwayLabel" class="text-white/80 tabular-nums">50%</span>
+    </div>
+
+    <div class="flex flex-wrap items-center justify-center gap-1.5">
+      <span id="hudRendererTag" class="text-[10px] font-extrabold uppercase tracking-[0.14em] text-amber-200 bg-black/55 px-2.5 py-0.5 rounded-full border border-amber-400/35">3D WEBGL</span>
+      <span id="hudWcTag" class="hidden text-[10px] font-black uppercase tracking-[0.14em] text-amber-300 bg-amber-500/20 px-2.5 py-0.5 rounded-full border border-amber-400/50">★ WC QF</span>
+      <span id="hudCamTag" class="text-[10px] font-bold uppercase tracking-[0.14em] text-sky-300 bg-black/55 px-2.5 py-0.5 rounded-full border border-sky-400/30">CAM: BROADCAST</span>
+      <button id="hudAutoSwitchBtn" type="button" class="pointer-events-auto text-[10px] font-extrabold uppercase tracking-[0.14em] text-emerald-300 bg-emerald-500/15 hover:bg-emerald-500/25 px-2.5 py-0.5 rounded-full border border-emerald-400/40 cursor-pointer">
+        AUTO-SWITCH: ON (U)
+      </button>
+    </div>
+  </div>
+
+  <!-- Top-Right Controls -->
+  <div class="fixed top-3 right-3 z-30 flex items-center gap-2">
+    <button id="camBtn" type="button" class="hidden hud-pill px-3 py-2 rounded-xl text-xs font-extrabold uppercase tracking-wider text-sky-300 hover:bg-white/10 cursor-pointer">
+      Cam (C)
+    </button>
+    <button id="muteBtn" type="button" class="hud-pill px-3 py-2 rounded-xl text-xs font-extrabold uppercase tracking-wider text-white/90 hover:bg-white/10 cursor-pointer">
+      Audio: ON
+    </button>
+    <button id="pauseBtn" type="button" class="hidden hud-pill px-3 py-2 rounded-xl text-xs font-extrabold uppercase tracking-wider text-white/90 hover:bg-white/10 cursor-pointer">
+      Pause
+    </button>
+  </div>
+
+  <!-- 22-Player Live Radar Minimap -->
+  <div id="radarWrap" class="hidden fixed bottom-3 right-3 z-20 pointer-events-none">
+    <div class="hud-pill rounded-2xl p-1.5">
+      <canvas id="radarCanvas" width="176" height="114" class="rounded-xl block"></canvas>
+    </div>
+  </div>
+
+  <!-- Power Charge Gauge -->
+  <div id="powerWrap" class="hidden fixed bottom-20 left-1/2 -translate-x-1/2 z-20 pointer-events-none w-44">
+    <div class="hud-pill rounded-full p-1">
+      <div id="powerFill" class="h-2 rounded-full bg-gradient-to-r from-emerald-400 via-amber-400 to-rose-500" style="width:0%"></div>
+    </div>
+  </div>
+
+  <!-- Goal Banner -->
+  <div id="goalBanner" class="hidden fixed inset-0 z-30 pointer-events-none flex items-center justify-center">
+    <div class="goal-pop glass rounded-3xl px-10 py-6 border-2 border-emerald-400/70 text-center">
+      <div class="text-5xl sm:text-7xl font-black italic tracking-tight text-emerald-300">GOAL!</div>
+      <div id="goalSub" class="text-xs sm:text-sm font-extrabold uppercase tracking-[0.22em] text-white/90 mt-1"></div>
+    </div>
+  </div>
+
+  <!-- Toast Notification -->
+  <div id="toast" class="hidden fixed top-24 left-1/2 -translate-x-1/2 z-30 pointer-events-none hud-pill rounded-full px-4 py-1.5 text-xs font-extrabold uppercase tracking-[0.18em] text-amber-300 border border-amber-400/40"></div>
+
+  <!-- Title / Setup Overlay (Lightweight backdrop so live stadium shines through) -->
+  <div id="startOverlay" class="fixed inset-0 z-40 flex items-center justify-center p-3 sm:p-5 bg-slate-950/35 overflow-y-auto">
+    <div class="glass rounded-3xl p-5 sm:p-7 w-full max-w-[680px] text-center my-auto">
+      <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-amber-500/20 border border-amber-400/40 text-amber-300 text-[10px] sm:text-xs font-extrabold uppercase tracking-[0.2em] mb-2">
+        <span class="w-2 h-2 rounded-full bg-amber-400 animate-pulse"></span>
+        World Cup 11v11 • Real Rosters • <span id="bootStatus">Booting...</span>
+      </div>
+      <h1 class="text-4xl sm:text-5xl font-black italic tracking-tight leading-none text-white">
+        FIFA <span class="wc-gold">27</span>
+      </h1>
+      <p class="text-[11px] font-extrabold uppercase tracking-[0.28em] text-white/70 mt-1 mb-4">
+        Pitch Sovereign
+      </p>
+
+      <!-- Mode Selector -->
+      <div class="grid grid-cols-2 gap-2.5 mb-4" id="modeSelector">
+        <button type="button" data-mode="worldcup" class="mode-btn active py-2.5 rounded-xl border border-white/15 bg-white/5 text-xs font-extrabold uppercase tracking-wider cursor-pointer">
+          🏆 World Cup Knockout
+        </button>
+        <button type="button" data-mode="quick" class="mode-btn py-2.5 rounded-xl border border-white/15 bg-white/5 text-xs font-extrabold uppercase tracking-wider cursor-pointer">
+          ⚡ Quick Match
+        </button>
+      </div>
+
+      <!-- 8 Real International Nations -->
+      <div class="mb-3.5 text-left">
+        <div class="flex items-center justify-between text-[11px] font-bold uppercase tracking-[0.18em] text-white/60 mb-2">
+          <span>Select Nation</span>
+          <span id="rosterPreview" class="text-emerald-300">Captain: #7 Cristiano Ronaldo</span>
+        </div>
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-2" id="nationGrid"></div>
+      </div>
+
+      <!-- Opponent Selector (Quick Match) -->
+      <div id="opponentWrap" class="hidden mb-3.5 text-left">
+        <div class="text-[11px] font-bold uppercase tracking-[0.18em] text-white/60 mb-1">Opponent Nation</div>
+        <select id="opponentSelect" class="w-full rounded-xl bg-slate-900/95 border border-white/20 px-3 py-2 text-xs font-bold text-white outline-none"></select>
+      </div>
+
+      <!-- Difficulty -->
+      <div class="mb-4 text-left">
+        <div class="text-[11px] font-bold uppercase tracking-[0.18em] text-white/60 mb-2">Difficulty</div>
+        <div class="grid grid-cols-3 gap-2" id="diffSelector">
+          <button type="button" data-diff="amateur" class="diff-btn py-2 rounded-xl border border-white/15 bg-white/5 text-xs font-extrabold uppercase tracking-wider cursor-pointer">Amateur</button>
+          <button type="button" data-diff="pro" class="diff-btn active py-2 rounded-xl border border-white/15 bg-white/5 text-xs font-extrabold uppercase tracking-wider cursor-pointer">Pro</button>
+          <button type="button" data-diff="sovereign" class="diff-btn py-2 rounded-xl border border-white/15 bg-white/5 text-xs font-extrabold uppercase tracking-wider cursor-pointer">Sovereign</button>
+        </div>
+      </div>
+
+      <button id="enterBtn" type="button" class="btn-primary w-full py-3.5 rounded-2xl font-black text-base tracking-[0.2em] uppercase text-white cursor-pointer">
+        Enter World Cup
+      </button>
+
+      <div class="mt-3 flex flex-wrap justify-center gap-x-4 gap-y-1 text-[11px] text-white/65">
+        <span><b>WASD/Arrows</b> Move</span>
+        <span><b>Shift</b> Sprint</span>
+        <span><b>Space/J/Z</b> Pass/Switch</span>
+        <span><b>K/X</b> Shoot (Hold)</span>
+        <span><b>E</b> Tackle</span>
+        <span><b>Q/Tab</b> Switch</span>
+        <span><b>U</b> Auto-Switch</span>
+        <span><b>C</b> Camera</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- World Cup Bracket Overlay -->
+  <div id="bracketOverlay" class="hidden fixed inset-0 z-40 flex items-center justify-center p-4 bg-slate-950/75 overflow-y-auto">
+    <div class="glass rounded-3xl p-5 sm:p-7 w-full max-w-[820px] border border-amber-400/40 text-center my-auto">
+      <div class="text-[10px] font-black uppercase tracking-[0.25em] text-amber-300 mb-1">★ FIFA 27 World Cup Bracket</div>
+      <h2 id="bracketTitle" class="text-2xl sm:text-3xl font-black italic wc-gold mb-4">QUARTER-FINALS</h2>
+      <div id="bracketGrid" class="grid grid-cols-1 md:grid-cols-3 gap-4 text-left mb-5"></div>
+      <div class="flex flex-col sm:flex-row gap-3 justify-center">
+        <button id="bracketPlayBtn" type="button" class="btn-primary px-8 py-3.5 rounded-2xl font-black text-sm tracking-[0.18em] uppercase text-white cursor-pointer">
+          Play Match
+        </button>
+        <button id="bracketMenuBtn" type="button" class="px-6 py-3.5 rounded-2xl border border-white/20 bg-white/10 hover:bg-white/15 font-extrabold uppercase tracking-widest text-xs cursor-pointer">
+          Main Menu
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Pause Overlay -->
+  <div id="pauseOverlay" class="hidden fixed inset-0 z-40 flex items-center justify-center p-4 bg-slate-950/65">
+    <div class="glass rounded-3xl p-7 w-full max-w-[380px] text-center">
+      <h2 class="text-3xl font-black italic mb-5">PAUSED</h2>
+      <button id="resumeBtn" type="button" class="btn-primary w-full py-3 rounded-2xl font-black uppercase tracking-[0.18em] text-sm mb-2.5 cursor-pointer">Resume</button>
+      <button id="restartBtn" type="button" class="w-full py-3 rounded-2xl border border-white/20 bg-white/10 hover:bg-white/15 font-extrabold uppercase tracking-widest text-xs mb-2.5 cursor-pointer">Restart Match</button>
+      <button id="pauseMenuBtn" type="button" class="w-full py-2.5 rounded-xl border border-white/10 bg-white/5 hover:bg-white/10 font-bold uppercase tracking-widest text-xs text-white/75 cursor-pointer">Main Menu</button>
+    </div>
+  </div>
+
+  <!-- Full-Time Overlay -->
+  <div id="fullTimeOverlay" class="hidden fixed inset-0 z-40 flex items-center justify-center p-4 bg-slate-950/75">
+    <div class="glass rounded-3xl p-6 sm:p-8 w-full max-w-[460px] text-center">
+      <div class="text-xs font-extrabold uppercase tracking-[0.25em] text-emerald-300 mb-1">Full Time</div>
+      <h2 id="ftTitle" class="text-3xl sm:text-4xl font-black italic mb-4">VICTORY</h2>
+      <div class="flex items-center justify-between bg-white/5 rounded-2xl px-4 py-3 mb-4 border border-white/10">
+        <div class="flex items-center gap-2">
+          <span id="ftHomeSwatch" class="w-3.5 h-7 rounded-full border border-white/60"></span>
+          <span id="ftHomeLabel" class="font-black text-sm">🇵🇹 POR</span>
+        </div>
+        <div class="text-3xl font-black tabular-nums"><span id="ftHomeScore">0</span> - <span id="ftAwayScore">0</span></div>
+        <div class="flex items-center gap-2">
+          <span id="ftAwayLabel" class="font-black text-sm">ARG 🇦🇷</span>
+          <span id="ftAwaySwatch" class="w-3.5 h-7 rounded-full border border-white/60"></span>
+        </div>
+      </div>
+      <div class="space-y-2 text-xs font-bold mb-5 text-left">
+        <div class="flex justify-between text-white/80"><span id="ftPossH">50%</span><span>Possession</span><span id="ftPossA">50%</span></div>
+        <div class="h-2 rounded-full bg-white/10 overflow-hidden flex">
+          <div id="ftPossBarH" class="h-full bg-emerald-400" style="width:50%"></div>
+          <div id="ftPossBarA" class="h-full bg-sky-400" style="width:50%"></div>
+        </div>
+        <div class="flex justify-between text-white/80 pt-1"><span id="ftShotsH">0</span><span>Shots</span><span id="ftShotsA">0</span></div>
+      </div>
+      <button id="ftContinueBtn" type="button" class="btn-primary w-full py-3.5 rounded-2xl font-black uppercase tracking-[0.18em] text-sm mb-2.5 cursor-pointer">Continue</button>
+      <button id="ftMenuBtn" type="button" class="w-full py-2.5 rounded-xl border border-white/15 bg-white/5 hover:bg-white/10 font-bold uppercase tracking-widest text-xs text-white/80 cursor-pointer">Main Menu</button>
+    </div>
+  </div>
+
+  <!-- World Cup Trophy Celebration -->
+  <div id="trophyOverlay" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80">
+    <canvas id="confettiCanvas" class="fixed inset-0 w-full h-full pointer-events-none"></canvas>
+    <div class="glass rounded-3xl p-8 sm:p-10 w-full max-w-[480px] border border-amber-400/60 text-center relative z-10">
+      <div class="text-6xl mb-2">🏆</div>
+      <div class="text-xs font-black uppercase tracking-[0.3em] text-amber-300 mb-1">World Cup Champions</div>
+      <h2 id="trophyTeam" class="text-4xl sm:text-5xl font-black italic wc-gold mb-2">🇵🇹 PORTUGAL</h2>
+      <p id="trophySub" class="text-xs font-bold uppercase tracking-[0.18em] text-white/75 mb-6"></p>
+      <button id="trophyMenuBtn" type="button" class="btn-primary w-full py-3.5 rounded-2xl font-black uppercase tracking-[0.2em] text-sm cursor-pointer">Return To Menu</button>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      'use strict';
+
+      // ============================================================
+      // 0. GLOBAL ERROR BOUNDARY & STATUS REPORTING
+      // ============================================================
+      const bootErrorEl = document.getElementById('bootError');
+      const bootErrorMsgEl = document.getElementById('bootErrorMsg');
+      const bootStatusEl = document.getElementById('bootStatus');
+
+      function reportError(err) {
+        const msg = err && err.message ? err.message : String(err);
+        if (bootErrorMsgEl && bootErrorEl) {
+          bootErrorMsgEl.textContent = msg;
+          bootErrorEl.classList.remove('hidden');
+        }
+      }
+      window.addEventListener('error', (e) => reportError(e.error || e.message));
+      window.addEventListener('unhandledrejection', (e) => reportError(e.reason));
+
+      // ============================================================
+      // 1. REAL INTERNATIONAL WORLD CUP TEAMS & STARTING XI
+      // ============================================================
+      const FORMATION_442 = [
+        { role: 'GK',  x: -44, z: 0 },
+        { role: 'RB',  x: -31, z: -22 },
+        { role: 'CB',  x: -33, z: -7.5 },
+        { role: 'CB',  x: -33, z: 7.5 },
+        { role: 'LB',  x: -31, z: 22 },
+        { role: 'RM',  x: -14, z: -21 },
+        { role: 'CM',  x: -17, z: -7 },
+        { role: 'CM',  x: -17, z: 7 },
+        { role: 'LM',  x: -14, z: 21 },
+        { role: 'ST',  x: -4.5, z: -8 },
+        { role: 'ST',  x: -3.0, z: 8 }
+      ];
+
+      const NATIONS = [
+        {
+          id: 0, name: 'Portugal', abbr: 'POR', flag: '🇵🇹', rating: 90,
+          hex: '#c8102e', accent: '#046a38', jersey: 0xc8102e, shorts: 0x046a38, socks: 0xc8102e, gk: 0xfacc15,
+          xi: [
+            { num: 1,  pos: 'GK', name: 'Diogo Costa',      short: 'D. COSTA',     ovr: 87 },
+            { num: 2,  pos: 'RB', name: 'Diogo Dalot',      short: 'DALOT',        ovr: 84 },
+            { num: 3,  pos: 'CB', name: 'Rúben Dias',       short: 'R. DIAS',      ovr: 89 },
+            { num: 14, pos: 'CB', name: 'Gonçalo Inácio',   short: 'INÁCIO',       ovr: 83 },
+            { num: 19, pos: 'LB', name: 'Nuno Mendes',      short: 'N. MENDES',    ovr: 86 },
+            { num: 10, pos: 'RM', name: 'Bernardo Silva',   short: 'B. SILVA',     ovr: 89 },
+            { num: 23, pos: 'CM', name: 'Vitinha',          short: 'VITINHA',      ovr: 87 },
+            { num: 8,  pos: 'CM', name: 'Bruno Fernandes',  short: 'B. FERNANDES', ovr: 89 },
+            { num: 17, pos: 'LM', name: 'Rafael Leão',      short: 'R. LEÃO',      ovr: 87 },
+            { num: 21, pos: 'ST', name: 'Diogo Jota',       short: 'D. JOTA',      ovr: 85 },
+            { num: 7,  pos: 'ST', name: 'Cristiano Ronaldo',short: 'C. RONALDO',   ovr: 91, captain: true }
+          ]
+        },
+        {
+          id: 1, name: 'Argentina', abbr: 'ARG', flag: '🇦🇷', rating: 91,
+          hex: '#38bdf8', accent: '#f8fafc', jersey: 0x38bdf8, shorts: 0xf8fafc, socks: 0x38bdf8, gk: 0x16a34a,
+          xi: [
+            { num: 23, pos: 'GK', name: 'Emiliano Martínez',short: 'E. MARTÍNEZ',  ovr: 88 },
+            { num: 26, pos: 'RB', name: 'Nahuel Molina',    short: 'MOLINA',       ovr: 82 },
+            { num: 13, pos: 'CB', name: 'Cristian Romero',  short: 'C. ROMERO',    ovr: 87 },
+            { num: 19, pos: 'CB', name: 'Nicolás Otamendi', short: 'OTAMENDI',     ovr: 82 },
+            { num: 3,  pos: 'LB', name: 'Nicolás Tagliafico',short: 'TAGLIAFICO',  ovr: 81 },
+            { num: 7,  pos: 'RM', name: 'Rodrigo De Paul',  short: 'DE PAUL',      ovr: 85 },
+            { num: 24, pos: 'CM', name: 'Enzo Fernández',   short: 'ENZO F.',      ovr: 85 },
+            { num: 20, pos: 'CM', name: 'Alexis Mac Allister',short: 'MAC ALLISTER',ovr: 87 },
+            { num: 10, pos: 'LM', name: 'Lionel Messi',     short: 'L. MESSI',     ovr: 92, captain: true },
+            { num: 22, pos: 'ST', name: 'Lautaro Martínez', short: 'LAUTARO',      ovr: 89 },
+            { num: 9,  pos: 'ST', name: 'Julián Álvarez',   short: 'ÁLVAREZ',      ovr: 87 }
+          ]
+        },
+        {
+          id: 2, name: 'Spain', abbr: 'ESP', flag: '🇪🇸', rating: 90,
+          hex: '#dc2626', accent: '#facc15', jersey: 0xdc2626, shorts: 0x1e3a8a, socks: 0xdc2626, gk: 0x22c55e,
+          xi: [
+            { num: 23, pos: 'GK', name: 'Unai Simón',       short: 'UNAI SIMÓN',   ovr: 86 },
+            { num: 2,  pos: 'RB', name: 'Pedro Porro',      short: 'P. PORRO',     ovr: 84 },
+            { num: 5,  pos: 'CB', name: 'Pau Cubarsí',      short: 'CUBARSÍ',      ovr: 83 },
+            { num: 14, pos: 'CB', name: 'Aymeric Laporte',  short: 'LAPORTE',      ovr: 85 },
+            { num: 24, pos: 'LB', name: 'Marc Cucurella',   short: 'CUCURELLA',    ovr: 84 },
+            { num: 19, pos: 'RM', name: 'Lamine Yamal',     short: 'L. YAMAL',     ovr: 88 },
+            { num: 16, pos: 'CM', name: 'Rodri',            short: 'RODRI',        ovr: 92, captain: true },
+            { num: 20, pos: 'CM', name: 'Pedri',            short: 'PEDRI',        ovr: 88 },
+            { num: 11, pos: 'LM', name: 'Nico Williams',    short: 'N. WILLIAMS',  ovr: 86 },
+            { num: 10, pos: 'ST', name: 'Dani Olmo',        short: 'D. OLMO',      ovr: 86 },
+            { num: 7,  pos: 'ST', name: 'Álvaro Morata',    short: 'MORATA',       ovr: 83 }
+          ]
+        },
+        {
+          id: 3, name: 'France', abbr: 'FRA', flag: '🇫🇷', rating: 91,
+          hex: '#1d4ed8', accent: '#dc2626', jersey: 0x1d4ed8, shorts: 0xf8fafc, socks: 0xdc2626, gk: 0x06b6d4,
+          xi: [
+            { num: 16, pos: 'GK', name: 'Mike Maignan',     short: 'MAIGNAN',      ovr: 88 },
+            { num: 5,  pos: 'RB', name: 'Jules Koundé',     short: 'KOUNDÉ',       ovr: 86 },
+            { num: 4,  pos: 'CB', name: 'Dayot Upamecano',  short: 'UPAMECANO',    ovr: 84 },
+            { num: 17, pos: 'CB', name: 'William Saliba',   short: 'SALIBA',       ovr: 89 },
+            { num: 22, pos: 'LB', name: 'Theo Hernández',   short: 'T. HERNÁNDEZ', ovr: 88 },
+            { num: 11, pos: 'RM', name: 'Ousmane Dembélé',  short: 'DEMBÉLÉ',      ovr: 86 },
+            { num: 8,  pos: 'CM', name: 'Aurélien Tchouaméni',short: 'TCHOUAMÉNI', ovr: 86 },
+            { num: 14, pos: 'CM', name: 'Adrien Rabiot',    short: 'RABIOT',       ovr: 83 },
+            { num: 7,  pos: 'LM', name: 'Antoine Griezmann',short: 'GRIEZMANN',    ovr: 88 },
+            { num: 15, pos: 'ST', name: 'Marcus Thuram',    short: 'M. THURAM',    ovr: 84 },
+            { num: 10, pos: 'ST', name: 'Kylian Mbappé',    short: 'K. MBAPPÉ',    ovr: 92, captain: true }
+          ]
+        },
+        {
+          id: 4, name: 'Brazil', abbr: 'BRA', flag: '🇧🇷', rating: 89,
+          hex: '#facc15', accent: '#16a34a', jersey: 0xfacc15, shorts: 0x1d4ed8, socks: 0xf8fafc, gk: 0x111827,
+          xi: [
+            { num: 1,  pos: 'GK', name: 'Alisson',          short: 'ALISSON',      ovr: 89 },
+            { num: 2,  pos: 'RB', name: 'Danilo',           short: 'DANILO',       ovr: 82 },
+            { num: 4,  pos: 'CB', name: 'Marquinhos',       short: 'MARQUINHOS',   ovr: 87, captain: true },
+            { num: 3,  pos: 'CB', name: 'Gabriel Magalhães',short: 'GABRIEL',      ovr: 87 },
+            { num: 6,  pos: 'LB', name: 'Wendell',          short: 'WENDELL',      ovr: 80 },
+            { num: 11, pos: 'RM', name: 'Raphinha',         short: 'RAPHINHA',     ovr: 87 },
+            { num: 5,  pos: 'CM', name: 'Bruno Guimarães',  short: 'B. GUIMARÃES', ovr: 86 },
+            { num: 8,  pos: 'CM', name: 'Lucas Paquetá',    short: 'PAQUETÁ',      ovr: 84 },
+            { num: 7,  pos: 'LM', name: 'Vinícius Jr.',     short: 'VINÍCIUS JR.', ovr: 91 },
+            { num: 10, pos: 'ST', name: 'Rodrygo',          short: 'RODRYGO',      ovr: 87 },
+            { num: 9,  pos: 'ST', name: 'Endrick',          short: 'ENDRICK',      ovr: 82 }
+          ]
+        },
+        {
+          id: 5, name: 'England', abbr: 'ENG', flag: '🏴󠁧󠁢󠁥󠁮󠁧󠁿', rating: 89,
+          hex: '#f8fafc', accent: '#1e3a8a', jersey: 0xf8fafc, shorts: 0x1e3a8a, socks: 0xf8fafc, gk: 0x84cc16,
+          xi: [
+            { num: 1,  pos: 'GK', name: 'Jordan Pickford',  short: 'PICKFORD',     ovr: 84 },
+            { num: 2,  pos: 'RB', name: 'Kyle Walker',      short: 'WALKER',       ovr: 84 },
+            { num: 5,  pos: 'CB', name: 'John Stones',      short: 'STONES',       ovr: 86 },
+            { num: 6,  pos: 'CB', name: 'Marc Guéhi',       short: 'GUÉHI',        ovr: 83 },
+            { num: 3,  pos: 'LB', name: 'Luke Shaw',        short: 'SHAW',         ovr: 83 },
+            { num: 7,  pos: 'RM', name: 'Bukayo Saka',      short: 'B. SAKA',      ovr: 88 },
+            { num: 4,  pos: 'CM', name: 'Declan Rice',      short: 'D. RICE',      ovr: 88 },
+            { num: 22, pos: 'CM', name: 'Jude Bellingham',  short: 'BELLINGHAM',   ovr: 91 },
+            { num: 11, pos: 'LM', name: 'Phil Foden',       short: 'P. FODEN',     ovr: 89 },
+            { num: 10, pos: 'ST', name: 'Anthony Gordon',   short: 'GORDON',       ovr: 84 },
+            { num: 9,  pos: 'ST', name: 'Harry Kane',       short: 'H. KANE',      ovr: 91, captain: true }
+          ]
+        },
+        {
+          id: 6, name: 'Germany', abbr: 'GER', flag: '🇩🇪', rating: 88,
+          hex: '#e2e8f0', accent: '#111827', jersey: 0xe2e8f0, shorts: 0x111827, socks: 0xe2e8f0, gk: 0xf59e0b,
+          xi: [
+            { num: 1,  pos: 'GK', name: 'Marc-André ter Stegen',short: 'TER STEGEN',ovr: 88 },
+            { num: 6,  pos: 'RB', name: 'Joshua Kimmich',   short: 'KIMMICH',      ovr: 88, captain: true },
+            { num: 2,  pos: 'CB', name: 'Antonio Rüdiger',  short: 'RÜDIGER',      ovr: 89 },
+            { num: 4,  pos: 'CB', name: 'Jonathan Tah',     short: 'J. TAH',       ovr: 85 },
+            { num: 18, pos: 'LB', name: 'Maximilian Mittelstädt',short: 'MITTELSTÄDT',ovr: 81 },
+            { num: 17, pos: 'RM', name: 'Florian Wirtz',    short: 'F. WIRTZ',     ovr: 89 },
+            { num: 23, pos: 'CM', name: 'Robert Andrich',   short: 'ANDRICH',      ovr: 82 },
+            { num: 8,  pos: 'CM', name: 'Toni Kroos',       short: 'T. KROOS',     ovr: 88 },
+            { num: 10, pos: 'LM', name: 'Jamal Musiala',    short: 'MUSIALA',      ovr: 89 },
+            { num: 7,  pos: 'ST', name: 'Kai Havertz',      short: 'HAVERTZ',      ovr: 85 },
+            { num: 9,  pos: 'ST', name: 'Niclas Füllkrug',  short: 'FÜLLKRUG',     ovr: 82 }
+          ]
+        },
+        {
+          id: 7, name: 'Netherlands', abbr: 'NED', flag: '🇳🇱', rating: 87,
+          hex: '#f97316', accent: '#111827', jersey: 0xf97316, shorts: 0x111827, socks: 0xf97316, gk: 0x3b82f6,
+          xi: [
+            { num: 1,  pos: 'GK', name: 'Bart Verbruggen',  short: 'VERBRUGGEN',   ovr: 82 },
+            { num: 22, pos: 'RB', name: 'Denzel Dumfries',  short: 'DUMFRIES',     ovr: 84 },
+            { num: 4,  pos: 'CB', name: 'Virgil van Dijk',  short: 'VAN DIJK',     ovr: 90, captain: true },
+            { num: 6,  pos: 'CB', name: 'Stefan de Vrij',   short: 'DE VRIJ',      ovr: 83 },
+            { num: 5,  pos: 'LB', name: 'Nathan Aké',       short: 'N. AKÉ',       ovr: 84 },
+            { num: 7,  pos: 'RM', name: 'Xavi Simons',      short: 'X. SIMONS',    ovr: 85 },
+            { num: 21, pos: 'CM', name: 'Frenkie de Jong',  short: 'DE JONG',      ovr: 87 },
+            { num: 14, pos: 'CM', name: 'Tijjani Reijnders',short: 'REIJNDERS',    ovr: 84 },
+            { num: 11, pos: 'LM', name: 'Cody Gakpo',       short: 'C. GAKPO',     ovr: 84 },
+            { num: 10, pos: 'ST', name: 'Memphis Depay',    short: 'MEMPHIS',      ovr: 82 },
+            { num: 9,  pos: 'ST', name: 'Wout Weghorst',    short: 'WEGHORST',     ovr: 79 }
+          ]
+        }
+      ];
+
+      const DIFF = {
+        amateur:   { speed: 0.78, shot: 0.72, react: 0.55 },
+        pro:       { speed: 0.92, shot: 0.88, react: 0.82 },
+        sovereign: { speed: 1.04, shot: 0.98, react: 0.97 }
+      };
+
+      const PITCH_W = 96;
+      const PITCH_H = 62;
+      const GOAL_HALF_W = 3.66;
+      const GOAL_DEPTH = 2.2;
+      const GOAL_HEIGHT = 2.44;
+      const BALL_R = 0.24;
+      const MATCH_SEC = 120; // 2-minute broadcast match representing 90'
+
+      // ============================================================
+      // 2. SYNTHESIZED WEB AUDIO ENGINE
+      // ============================================================
+      const audio = (() => {
+        let ctx = null;
+        let muted = false;
+        function ensure() {
+          if (muted) return null;
+          if (!ctx) {
+            const AC = window.AudioContext || window.webkitAudioContext;
+            if (!AC) return null;
+            ctx = new AC();
+          }
+          if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+          return ctx;
+        }
+        return {
+          unlock: () => ensure(),
+          isMuted: () => muted,
+          toggleMute: () => { muted = !muted; return muted; },
+          whistle(dur = 0.35, double = false) {
+            const c = ensure(); if (!c) return;
+            const play = (t, d) => {
+              const o = c.createOscillator(), g = c.createGain();
+              o.type = 'triangle';
+              o.frequency.setValueAtTime(2750, t);
+              o.frequency.exponentialRampToValueAtTime(2420, t + d);
+              g.gain.setValueAtTime(0.001, t);
+              g.gain.linearRampToValueAtTime(0.11, t + 0.02);
+              g.gain.exponentialRampToValueAtTime(0.001, t + d);
+              o.connect(g).connect(c.destination);
+              o.start(t); o.stop(t + d + 0.02);
+            };
+            const now = c.currentTime;
+            play(now, dur);
+            if (double) play(now + dur + 0.12, dur * 1.2);
+          },
+          kick(power = 0.5) {
+            const c = ensure(); if (!c) return;
+            const now = c.currentTime;
+            const o = c.createOscillator(), g = c.createGain();
+            o.type = 'sine';
+            o.frequency.setValueAtTime(140 + power * 90, now);
+            o.frequency.exponentialRampToValueAtTime(38, now + 0.12);
+            g.gain.setValueAtTime(0.22 + power * 0.18, now);
+            g.gain.exponentialRampToValueAtTime(0.001, now + 0.13);
+            o.connect(g).connect(c.destination);
+            o.start(now); o.stop(now + 0.14);
+          },
+          tackle() {
+            const c = ensure(); if (!c) return;
+            const now = c.currentTime;
+            const len = Math.floor(c.sampleRate * 0.14);
+            const buf = c.createBuffer(1, len, c.sampleRate);
+            const data = buf.getChannelData(0);
+            for (let i = 0; i < len; i++) data[i] = (Math.random() * 2 - 1) * (1 - i / len);
+            const src = c.createBufferSource(); src.buffer = buf;
+            const f = c.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 900;
+            const g = c.createGain(); g.gain.setValueAtTime(0.16, now); g.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
+            src.connect(f).connect(g).connect(c.destination);
+            src.start(now);
+          },
+          cheer() {
+            const c = ensure(); if (!c) return;
+            const now = c.currentTime;
+            const len = Math.floor(c.sampleRate * 1.5);
+            const buf = c.createBuffer(1, len, c.sampleRate);
+            const data = buf.getChannelData(0);
+            for (let i = 0; i < len; i++) data[i] = (Math.random() * 2 - 1) * Math.sin((i / len) * Math.PI);
+            const src = c.createBufferSource(); src.buffer = buf;
+            const f = c.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 1100;
+            const g = c.createGain(); g.gain.setValueAtTime(0.001, now); g.gain.linearRampToValueAtTime(0.14, now + 0.25); g.gain.exponentialRampToValueAtTime(0.001, now + 1.5);
+            src.connect(f).connect(g).connect(c.destination);
+            src.start(now);
+          }
+        };
+      })();
+
+      // ============================================================
+      // 3. GAME STATE & WORLD CUP BRACKET
+      // ============================================================
+      const CAM_NAMES = ['BROADCAST', 'PRO', 'AERIAL'];
+      const state = {
+        phase: 'menu', // menu | bracket | playing | paused | goal | fulltime | trophy
+        mode: 'worldcup', // worldcup | quick
+        goldenGoal: false,
+        wc: null,
+        homeId: 0, // Portugal default
+        awayId: 1, // Argentina default
+        diff: 'pro',
+        camMode: 0,
+        autoSwitch: true,
+        switchCD: 0,
+        activeHomeIdx: 10, // #7 Cristiano Ronaldo
+        homeScore: 0, awayScore: 0,
+        homeShots: 0, awayShots: 0,
+        homePoss: 1, awayPoss: 1,
+        elapsed: 0,
+        goalTimer: 0,
+        lastScorer: 'home',
+        lastTouch: null,
+        toastTimer: 0,
+        charging: false,
+        charge: 0,
+        shake: 0,
+        players: [],
+        ball: { x: 0, y: BALL_R, z: 0, vx: 0, vy: 0, vz: 0, spin: 0, owner: null, kickCD: 0 }
+      };
+
+      const keys = {};
+
+      function createBracket(userId) {
+        const pool = NATIONS.map((n) => n.id).filter((id) => id !== userId);
+        for (let i = pool.length - 1; i > 0; i--) {
+          const j = Math.floor(Math.random() * (i + 1));
+          [pool[i], pool[j]] = [pool[j], pool[i]];
+        }
+        return {
+          round: 0,
+          userId,
+          eliminated: false,
+          qf: [
+            { a: userId, b: pool[0], sa: null, sb: null, win: null },
+            { a: pool[1], b: pool[2], sa: null, sb: null, win: null },
+            { a: pool[3], b: pool[4], sa: null, sb: null, win: null },
+            { a: pool[5], b: pool[6], sa: null, sb: null, win: null }
+          ],
+          sf: [
+            { a: null, b: null, sa: null, sb: null, win: null },
+            { a: null, b: null, sa: null, sb: null, win: null }
+          ],
+          final: { a: null, b: null, sa: null, sb: null, win: null }
+        };
+      }
+
+      function simMatch(m) {
+        let sa = Math.floor(Math.random() * 4);
+        let sb = Math.floor(Math.random() * 4);
+        if (sa === sb) { if (Math.random() < 0.5) sa++; else sb++; }
+        m.sa = sa; m.sb = sb; m.win = sa > sb ? m.a : m.b;
+      }
+
+      function getCurrentWcMatch() {
+        const wc = state.wc;
+        if (!wc) return null;
+        if (wc.round === 0) return wc.qf.find((m) => m.a === wc.userId || m.b === wc.userId);
+        if (wc.round === 1) return wc.sf.find((m) => m.a === wc.userId || m.b === wc.userId);
+        return wc.final;
+      }
+
+      // ============================================================
+      // 4. DOM REFERENCES & MENU BUILDERS
+      // ============================================================
+      const ui = {
+        canvas: document.getElementById('stageCanvas'),
+        playerTag: document.getElementById('playerTag'),
+        playerTagNum: document.getElementById('playerTagNum'),
+        playerTagName: document.getElementById('playerTagName'),
+        carrierBadge: document.getElementById('carrierBadge'),
+        carrierSwatch: document.getElementById('carrierSwatch'),
+        carrierMeta: document.getElementById('carrierMeta'),
+        carrierNum: document.getElementById('carrierNum'),
+        carrierName: document.getElementById('carrierName'),
+        hud: document.getElementById('hud'),
+        hudHomeSwatch: document.getElementById('hudHomeSwatch'),
+        hudHomeAbbr: document.getElementById('hudHomeAbbr'),
+        hudHomeScore: document.getElementById('hudHomeScore'),
+        hudClock: document.getElementById('hudClock'),
+        hudAwayScore: document.getElementById('hudAwayScore'),
+        hudAwayAbbr: document.getElementById('hudAwayAbbr'),
+        hudAwaySwatch: document.getElementById('hudAwaySwatch'),
+        hudPossHomeLabel: document.getElementById('hudPossHomeLabel'),
+        hudPossAwayLabel: document.getElementById('hudPossAwayLabel'),
+        hudPossHomeBar: document.getElementById('hudPossHomeBar'),
+        hudPossAwayBar: document.getElementById('hudPossAwayBar'),
+        hudRendererTag: document.getElementById('hudRendererTag'),
+        hudWcTag: document.getElementById('hudWcTag'),
+        hudCamTag: document.getElementById('hudCamTag'),
+        hudAutoSwitchBtn: document.getElementById('hudAutoSwitchBtn'),
+        camBtn: document.getElementById('camBtn'),
+        muteBtn: document.getElementById('muteBtn'),
+        pauseBtn: document.getElementById('pauseBtn'),
+        radarWrap: document.getElementById('radarWrap'),
+        radarCanvas: document.getElementById('radarCanvas'),
+        powerWrap: document.getElementById('powerWrap'),
+        powerFill: document.getElementById('powerFill'),
+        goalBanner: document.getElementById('goalBanner'),
+        goalSub: document.getElementById('goalSub'),
+        toast: document.getElementById('toast'),
+        startOverlay: document.getElementById('startOverlay'),
+        nationGrid: document.getElementById('nationGrid'),
+        rosterPreview: document.getElementById('rosterPreview'),
+        opponentWrap: document.getElementById('opponentWrap'),
+        opponentSelect: document.getElementById('opponentSelect'),
+        enterBtn: document.getElementById('enterBtn'),
+        bracketOverlay: document.getElementById('bracketOverlay'),
+        bracketTitle: document.getElementById('bracketTitle'),
+        bracketGrid: document.getElementById('bracketGrid'),
+        bracketPlayBtn: document.getElementById('bracketPlayBtn'),
+        bracketMenuBtn: document.getElementById('bracketMenuBtn'),
+        pauseOverlay: document.getElementById('pauseOverlay'),
+        resumeBtn: document.getElementById('resumeBtn'),
+        restartBtn: document.getElementById('restartBtn'),
+        pauseMenuBtn: document.getElementById('pauseMenuBtn'),
+        fullTimeOverlay: document.getElementById('fullTimeOverlay'),
+        ftTitle: document.getElementById('ftTitle'),
+        ftHomeSwatch: document.getElementById('ftHomeSwatch'),
+        ftHomeLabel: document.getElementById('ftHomeLabel'),
+        ftHomeScore: document.getElementById('ftHomeScore'),
+        ftAwayScore: document.getElementById('ftAwayScore'),
+        ftAwayLabel: document.getElementById('ftAwayLabel'),
+        ftAwaySwatch: document.getElementById('ftAwaySwatch'),
+        ftPossH: document.getElementById('ftPossH'),
+        ftPossA: document.getElementById('ftPossA'),
+        ftPossBarH: document.getElementById('ftPossBarH'),
+        ftPossBarA: document.getElementById('ftPossBarA'),
+        ftShotsH: document.getElementById('ftShotsH'),
+        ftShotsA: document.getElementById('ftShotsA'),
+        ftContinueBtn: document.getElementById('ftContinueBtn'),
+        ftMenuBtn: document.getElementById('ftMenuBtn'),
+        trophyOverlay: document.getElementById('trophyOverlay'),
+        confettiCanvas: document.getElementById('confettiCanvas'),
+        trophyTeam: document.getElementById('trophyTeam'),
+        trophySub: document.getElementById('trophySub'),
+        trophyMenuBtn: document.getElementById('trophyMenuBtn')
+      };
+
+      function showToast(msg) {
+        ui.toast.textContent = msg;
+        ui.toast.classList.remove('hidden');
+        state.toastTimer = 2.1;
+      }
+
+      function updateRosterPreview() {
+        const n = NATIONS[state.homeId];
+        const cap = n.xi.find((p) => p.captain) || n.xi[10];
+        ui.rosterPreview.textContent = `Captain: #${cap.num} ${cap.name} (${n.rating} OVR)`;
+      }
+
+      function buildNationUI() {
+        ui.nationGrid.innerHTML = '';
+        ui.opponentSelect.innerHTML = '';
+        NATIONS.forEach((n) => {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = `nation-btn ${n.id === state.homeId ? 'active' : ''} flex items-center gap-2 p-2 rounded-2xl border border-white/15 bg-white/5 text-left cursor-pointer`;
+          btn.innerHTML = `
+            <span class="w-7 h-7 rounded-full flex items-center justify-center text-sm shrink-0 border border-white/60" style="background:linear-gradient(135deg,${n.hex} 55%,${n.accent} 55%)">${n.flag}</span>
+            <div class="min-w-0">
+              <div class="text-xs font-extrabold truncate">${n.name}</div>
+              <div class="text-[10px] text-white/60 font-semibold">${n.abbr} • ${n.rating}</div>
+            </div>
+          `;
+          btn.addEventListener('click', () => {
+            document.querySelectorAll('.nation-btn').forEach((b) => b.classList.remove('active'));
+            btn.classList.add('active');
+            state.homeId = n.id;
+            if (state.awayId === n.id) {
+              state.awayId = (n.id + 1) % NATIONS.length;
+              ui.opponentSelect.value = String(state.awayId);
+            }
+            updateRosterPreview();
+          });
+          ui.nationGrid.appendChild(btn);
+
+          const opt = document.createElement('option');
+          opt.value = String(n.id);
+          opt.textContent = `${n.flag} ${n.name} (${n.abbr} • ${n.rating})`;
+          if (n.id === state.awayId) opt.selected = true;
+          ui.opponentSelect.appendChild(opt);
+        });
+        updateRosterPreview();
+      }
+
+      // ============================================================
+      // 5. RENDERER ABSTRACTION (Three.js 3D + 2D Fallback)
+      // ============================================================
+      let rendererBackend = null; // 'three' | 'canvas2d'
+
+      function createThreeBackend() {
+        const THREE = window.THREE;
+        if (!THREE) return null;
+
+        let renderer;
+        try {
+          renderer = new THREE.WebGLRenderer({ canvas: ui.canvas, antialias: true, powerPreference: 'default' });
+        } catch (e) {
+          return null;
+        }
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+        renderer.setSize(window.innerWidth, window.innerHeight, false);
+        renderer.shadowMap.enabled = true;
+        renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+        const scene = new THREE.Scene();
+        scene.background = new THREE.Color(0x06101f);
+        scene.fog = new THREE.FogExp2(0x06101f, 0.0042);
+
+        const camera = new THREE.PerspectiveCamera(44, window.innerWidth / window.innerHeight, 0.5, 420);
+        camera.position.set(0, 48, 66);
+
+        // Lighting
+        scene.add(new THREE.AmbientLight(0xdbeafe, 0.72));
+        const sun = new THREE.DirectionalLight(0xffffff, 1.15);
+        sun.position.set(35, 68, 42);
+        sun.castShadow = true;
+        sun.shadow.mapSize.set(1024, 1024);
+        const d = 62;
+        sun.shadow.camera.left = -d; sun.shadow.camera.right = d;
+        sun.shadow.camera.top = d; sun.shadow.camera.bottom = -d;
+        scene.add(sun);
+
+        // Pitch texture
+        const pc = document.createElement('canvas');
+        pc.width = 1024; pc.height = 664;
+        const pg = pc.getContext('2d');
+        const stripes = 14;
+        for (let i = 0; i < stripes; i++) {
+          pg.fillStyle = i % 2 === 0 ? '#1b7a3d' : '#166b34';
+          pg.fillRect((i * pc.width) / stripes, 0, pc.width / stripes + 1, pc.height);
+        }
+        pg.strokeStyle = 'rgba(255,255,255,0.88)';
+        pg.lineWidth = 6;
+        pg.strokeRect(24, 24, pc.width - 48, pc.height - 48);
+        pg.beginPath();
+        pg.moveTo(pc.width / 2, 24); pg.lineTo(pc.width / 2, pc.height - 24);
+        pg.stroke();
+        pg.beginPath();
+        pg.arc(pc.width / 2, pc.height / 2, 86, 0, Math.PI * 2);
+        pg.stroke();
+        pg.strokeRect(24, pc.height * 0.22, 130, pc.height * 0.56);
+        pg.strokeRect(pc.width - 154, pc.height * 0.22, 130, pc.height * 0.56);
+
+        const pitchTex = new THREE.CanvasTexture(pc);
+        pitchTex.anisotropy = 4;
+        const pitchMesh = new THREE.Mesh(
+          new THREE.PlaneGeometry(PITCH_W, PITCH_H),
+          new THREE.MeshStandardMaterial({ map: pitchTex, roughness: 0.82 })
+        );
+        pitchMesh.rotation.x = -Math.PI / 2;
+        pitchMesh.receiveShadow = true;
+        scene.add(pitchMesh);
+
+        // Surround apron
+        const apron = new THREE.Mesh(
+          new THREE.PlaneGeometry(170, 125),
+          new THREE.MeshStandardMaterial({ color: 0x0c3821, roughness: 0.95 })
+        );
+        apron.rotation.x = -Math.PI / 2;
+        apron.position.y = -0.06;
+        scene.add(apron);
+
+        // Goals
+        const postMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, metalness: 0.3, roughness: 0.25 });
+        const netMat = new THREE.MeshBasicMaterial({ color: 0xe2e8f0, wireframe: true, transparent: true, opacity: 0.45 });
+        const makeGoal = (side) => {
+          const g = new THREE.Group();
+          const x = side * (PITCH_W / 2);
+          const pL = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, GOAL_HEIGHT, 10), postMat);
+          pL.position.set(x, GOAL_HEIGHT / 2, -GOAL_HALF_W);
+          const pR = pL.clone(); pR.position.z = GOAL_HALF_W;
+          const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, GOAL_HALF_W * 2, 10), postMat);
+          bar.rotation.x = Math.PI / 2; bar.position.set(x, GOAL_HEIGHT, 0);
+          const net = new THREE.Mesh(new THREE.BoxGeometry(GOAL_DEPTH, GOAL_HEIGHT, GOAL_HALF_W * 2), netMat);
+          net.position.set(x + side * (GOAL_DEPTH / 2), GOAL_HEIGHT / 2, 0);
+          g.add(pL, pR, bar, net);
+          scene.add(g);
+        };
+        makeGoal(-1); makeGoal(1);
+
+        // Stadium stands (instanced crowd blocks)
+        const crowdCount = 420;
+        const crowd = new THREE.InstancedMesh(
+          new THREE.BoxGeometry(1.1, 1.1, 1.1),
+          new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.7 }),
+          crowdCount
+        );
+        const dummy = new THREE.Object3D();
+        const col = new THREE.Color();
+        const palette = [0x38bdf8, 0xf8fafc, 0xfacc15, 0xef4444, 0x22c55e, 0xf97316];
+        let idx = 0;
+        for (let r = 0; r < 5; r++) {
+          for (let i = 0; i < 42 && idx < crowdCount; i++) {
+            const z = (r % 2 === 0 ? 1 : -1) * (PITCH_H / 2 + 8 + r * 2.4);
+            const x = -66 + i * 3.15;
+            dummy.position.set(x, 2.2 + r * 1.4, z);
+            dummy.updateMatrix();
+            crowd.setMatrixAt(idx, dummy.matrix);
+            col.setHex(palette[(i + r * 3) % palette.length]);
+            crowd.setColorAt(idx, col);
+            idx++;
+          }
+        }
+        scene.add(crowd);
+
+        // Ball
+        const ballMesh = new THREE.Mesh(
+          new THREE.SphereGeometry(BALL_R, 16, 16),
+          new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.35 })
+        );
+        ballMesh.castShadow = true;
+        scene.add(ballMesh);
+
+        // Active ring
+        const activeRing = new THREE.Mesh(
+          new THREE.RingGeometry(0.75, 1.05, 24),
+          new THREE.MeshBasicMaterial({ color: 0x4ade80, side: THREE.DoubleSide, transparent: true, opacity: 0.9 })
+        );
+        activeRing.rotation.x = -Math.PI / 2;
+        activeRing.position.y = 0.08;
+        scene.add(activeRing);
+
+        const playerGroup = new THREE.Group();
+        scene.add(playerGroup);
+        let rigs = [];
+
+        function buildHumanoid(teamObj, isGK) {
+          const root = new THREE.Group();
+          const jerseyMat = new THREE.MeshStandardMaterial({ color: isGK ? teamObj.gk : teamObj.jersey, roughness: 0.6 });
+          const shortsMat = new THREE.MeshStandardMaterial({ color: isGK ? 0x111827 : teamObj.shorts, roughness: 0.7 });
+          const skinMat = new THREE.MeshStandardMaterial({ color: 0xd9a078, roughness: 0.65 });
+
+          const body = new THREE.Group();
+          body.position.y = 1.05;
+          const torso = new THREE.Mesh(new THREE.BoxGeometry(0.72, 0.85, 0.38), jerseyMat);
+          torso.position.y = 0.42; torso.castShadow = true;
+          const head = new THREE.Mesh(new THREE.SphereGeometry(0.24, 12, 12), skinMat);
+          head.position.y = 1.08; head.castShadow = true;
+          const shorts = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.32, 0.38), shortsMat);
+          shorts.position.y = -0.08;
+          body.add(torso, head, shorts);
+
+          const legL = new THREE.Mesh(new THREE.BoxGeometry(0.23, 0.78, 0.25), skinMat);
+          legL.position.set(-0.18, 0.39, 0);
+          const legR = legL.clone(); legR.position.x = 0.18;
+
+          const armL = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.65, 0.18), jerseyMat);
+          armL.position.set(-0.48, 1.5, 0);
+          const armR = armL.clone(); armR.position.x = 0.48;
+
+          root.add(body, legL, legR, armL, armR);
+          return { root, body, legL, legR, armL, armR };
+        }
+
+        function rebuildPlayers(players) {
+          while (playerGroup.children.length) playerGroup.remove(playerGroup.children[0]);
+          rigs = players.map((p) => {
+            const teamObj = NATIONS[p.team === 'home' ? state.homeId : state.awayId];
+            const rig = buildHumanoid(teamObj, p.role === 'GK');
+            playerGroup.add(rig.root);
+            return rig;
+          });
+        }
+
+        function resize() {
+          camera.aspect = window.innerWidth / window.innerHeight;
+          camera.updateProjectionMatrix();
+          renderer.setSize(window.innerWidth, window.innerHeight, false);
+        }
+
+        function projectToScreen(x, y, z) {
+          const v = new THREE.Vector3(x, y, z).project(camera);
+          return {
+            x: (v.x * 0.5 + 0.5) * window.innerWidth,
+            y: (-v.y * 0.5 + 0.5) * window.innerHeight,
+            visible: v.z < 1
+          };
+        }
+
+        function render(dt, now) {
+          const ball = state.ball;
+          ballMesh.position.set(ball.x, ball.y, ball.z);
+          ballMesh.rotation.z -= ball.vx * dt * 1.8;
+          ballMesh.rotation.x += ball.vz * dt * 1.8;
+
+          for (let i = 0; i < state.players.length; i++) {
+            const p = state.players[i];
+            const rig = rigs[i];
+            if (!rig) continue;
+            rig.root.position.set(p.x, 0, p.z);
+            rig.root.rotation.y = Math.atan2(p.dirX, p.dirZ);
+
+            const speed = Math.hypot(p.vx, p.vz);
+            const swing = Math.sin(p.animPhase) * Math.min(1, speed / 7) * 0.72;
+            rig.legL.rotation.x = swing;
+            rig.legR.rotation.x = -swing;
+            rig.armL.rotation.x = -swing * 0.7;
+            rig.armR.rotation.x = swing * 0.7;
+            rig.body.rotation.x = p.tackleTimer > 0 ? 1.15 : 0.08;
+            rig.body.position.y = p.tackleTimer > 0 ? 0.35 : 1.05;
+          }
+
+          const active = state.players[state.activeHomeIdx];
+          if (active && state.phase === 'playing') {
+            activeRing.visible = true;
+            activeRing.position.set(active.x, 0.08, active.z);
+          } else {
+            activeRing.visible = false;
+          }
+
+          // Camera modes
+          let tx = ball.x * 0.55, ty = 44, tz = ball.z * 0.35 + 54;
+          if (state.camMode === 1) { // Pro end-to-end
+            const focus = active || ball;
+            tx = focus.x * 0.75; ty = 15; tz = focus.z * 0.55 - 58;
+          } else if (state.camMode === 2) { // Aerial
+            tx = ball.x * 0.25; ty = 74; tz = ball.z * 0.15 + 18;
+          }
+          if (state.shake > 0) {
+            tx += (Math.random() - 0.5) * state.shake * 2.4;
+            ty += (Math.random() - 0.5) * state.shake * 1.4;
+          }
+          camera.position.lerp(new THREE.Vector3(tx, ty, tz), 1 - Math.exp(-dt * 5.5));
+          camera.lookAt(ball.x * 0.45, 0.6, ball.z * 0.25);
+
+          renderer.render(scene, camera);
+        }
+
+        return { name: '3D WEBGL', rebuildPlayers, render, resize, projectToScreen };
+      }
+
+      function createCanvas2DBackend() {
+        const ctx = ui.canvas.getContext('2d');
+        let camX = 0, camZ = 0;
+
+        function resize() {
+          ui.canvas.width = window.innerWidth;
+          ui.canvas.height = window.innerHeight;
+        }
+        resize();
+
+        function project(x, y, z) {
+          const w = ui.canvas.width, h = ui.canvas.height;
+          const zoom = state.camMode === 2 ? 9.2 : state.camMode === 1 ? 13.5 : 11.6;
+          const tilt = state.camMode === 2 ? 0.92 : 0.64;
+          const sx = w * 0.5 + (x - camX) * zoom;
+          const sy = h * 0.56 + (z - camZ) * zoom * tilt - y * zoom * 0.85;
+          return { x: sx, y: sy, visible: true };
+        }
+
+        function render(dt) {
+          const w = ui.canvas.width, h = ui.canvas.height;
+          const ball = state.ball;
+          camX += (ball.x * 0.55 - camX) * (1 - Math.exp(-dt * 5));
+          camZ += (ball.z * 0.35 - camZ) * (1 - Math.exp(-dt * 5));
+
+          ctx.fillStyle = '#071324';
+          ctx.fillRect(0, 0, w, h);
+
+          const corners = [
+            project(-PITCH_W / 2, 0, -PITCH_H / 2),
+            project(PITCH_W / 2, 0, -PITCH_H / 2),
+            project(PITCH_W / 2, 0, PITCH_H / 2),
+            project(-PITCH_W / 2, 0, PITCH_H / 2)
+          ];
+          ctx.beginPath();
+          ctx.moveTo(corners[0].x, corners[0].y);
+          for (let i = 1; i < corners.length; i++) ctx.lineTo(corners[i].x, corners[i].y);
+          ctx.closePath();
+          ctx.fillStyle = '#187239';
+          ctx.fill();
+          ctx.lineWidth = 3;
+          ctx.strokeStyle = 'rgba(255,255,255,0.85)';
+          ctx.stroke();
+
+          // Halfway line
+          const m1 = project(0, 0, -PITCH_H / 2), m2 = project(0, 0, PITCH_H / 2);
+          ctx.beginPath(); ctx.moveTo(m1.x, m1.y); ctx.lineTo(m2.x, m2.y); ctx.stroke();
+
+          // Draw players depth-sorted
+          const sorted = [...state.players].sort((a, b) => a.z - b.z);
+          for (const p of sorted) {
+            const pt = project(p.x, 0, p.z);
+            const teamObj = NATIONS[p.team === 'home' ? state.homeId : state.awayId];
+            if (p.idx === state.activeHomeIdx && p.team === 'home' && state.phase === 'playing') {
+              ctx.beginPath();
+              ctx.ellipse(pt.x, pt.y, 16, 8, 0, 0, Math.PI * 2);
+              ctx.strokeStyle = '#4ade80';
+              ctx.lineWidth = 2.5;
+              ctx.stroke();
+            }
+            ctx.fillStyle = 'rgba(0,0,0,0.35)';
+            ctx.beginPath(); ctx.ellipse(pt.x, pt.y, 8, 4, 0, 0, Math.PI * 2); ctx.fill();
+
+            ctx.fillStyle = p.role === 'GK' ? `#${teamObj.gk.toString(16).padStart(6, '0')}` : teamObj.hex;
+            ctx.fillRect(pt.x - 5, pt.y - 22, 10, 14);
+            ctx.fillStyle = '#e8b896';
+            ctx.beginPath(); ctx.arc(pt.x, pt.y - 26, 4.5, 0, Math.PI * 2); ctx.fill();
+          }
+
+          // Ball
+          const bp = project(ball.x, ball.y, ball.z);
+          ctx.fillStyle = '#ffffff';
+          ctx.beginPath(); ctx.arc(bp.x, bp.y, 5.5, 0, Math.PI * 2); ctx.fill();
+          ctx.strokeStyle = '#0f172a'; ctx.lineWidth = 1.5; ctx.stroke();
+        }
+
+        return { name: 'CANVAS 2D FALLBACK', rebuildPlayers: () => {}, render, resize, projectToScreen: project };
+      }
+
+      // ============================================================
+      // 6. PLAYERS, AUTO-SWITCH & FOOTBALL PHYSICS
+      // ============================================================
+      function spawnPlayers() {
+        state.players = [];
+        const addSide = (side, nationId) => {
+          const nation = NATIONS[nationId];
+          const flip = side === 'home' ? 1 : -1;
+          FORMATION_442.forEach((f, idx) => {
+            const pData = nation.xi[idx] || { num: idx + 1, pos: f.role, name: `Player ${idx + 1}`, short: `P${idx + 1}` };
+            const hx = f.x * flip;
+            const hz = f.z * flip;
+            state.players.push({
+              idx,
+              team: side,
+              role: f.role,
+              num: pData.num,
+              name: pData.name,
+              short: pData.short,
+              captain: !!pData.captain,
+              homeX: hx, homeZ: hz,
+              x: hx, z: hz,
+              vx: 0, vz: 0,
+              dirX: flip, dirZ: 0,
+              animPhase: Math.random() * Math.PI * 2,
+              tackleTimer: 0, tackleCD: 0, kickCD: 0
+            });
+          });
+        };
+        addSide('home', state.homeId);
+        addSide('away', state.awayId);
+        state.activeHomeIdx = 10; // #7 Cristiano Ronaldo
+        if (rendererBackend) rendererBackend.rebuildPlayers(state.players);
+      }
+
+      function resetKickoff(kickoffSide = 'home') {
+        state.ball = { x: 0, y: BALL_R, z: 0, vx: 0, vy: 0, vz: 0, spin: 0, owner: null, kickCD: 0 };
+        state.charging = false; state.charge = 0; state.switchCD = 0;
+        for (const p of state.players) {
+          p.x = p.homeX; p.z = p.homeZ; p.vx = 0; p.vz = 0;
+          p.tackleTimer = 0; p.tackleCD = 0; p.kickCD = 0;
+          p.dirX = p.team === 'home' ? 1 : -1; p.dirZ = 0;
+        }
+        const st = state.players[kickoffSide === 'home' ? 10 : 21];
+        if (st) { st.x = kickoffSide === 'home' ? -1.5 : 1.5; st.z = 0; }
+        state.activeHomeIdx = 10;
+      }
+
+      function updateAutoSwitch(dt) {
+        if (state.switchCD > 0) state.switchCD -= dt;
+        if (!state.autoSwitch || state.switchCD > 0) return;
+        const ball = state.ball;
+        if (ball.owner && ball.owner.team === 'home' && ball.owner.role !== 'GK') {
+          state.activeHomeIdx = ball.owner.idx;
+          return;
+        }
+        const cur = state.players[state.activeHomeIdx];
+        let best = null, bestD = Infinity;
+        for (let i = 0; i < 11; i++) {
+          const p = state.players[i];
+          if (p.role === 'GK') continue;
+          const d = Math.hypot(p.x - ball.x, p.z - ball.z);
+          if (d < bestD) { bestD = d; best = p; }
+        }
+        if (best && (!cur || best.idx !== cur.idx)) {
+          const curD = cur ? Math.hypot(cur.x - ball.x, cur.z - ball.z) : Infinity;
+          if (curD - bestD > 3.2) {
+            state.activeHomeIdx = best.idx;
+            state.switchCD = 0.45;
+          }
+        }
+      }
+
+      function manualSwitch() {
+        const ball = state.ball;
+        const candidates = state.players.slice(0, 11).filter((p) => p.role !== 'GK' && p.idx !== state.activeHomeIdx);
+        candidates.sort((a, b) => Math.hypot(a.x - ball.x, a.z - ball.z) - Math.hypot(b.x - ball.x, b.z - ball.z));
+        if (candidates[0]) {
+          state.activeHomeIdx = candidates[0].idx;
+          state.switchCD = 0.55;
+        }
+      }
+
+      function kickBall(p, power, isShot) {
+        const ball = state.ball;
+        const goalX = p.team === 'home' ? PITCH_W / 2 : -PITCH_W / 2;
+        const aimZ = (Math.random() - 0.5) * (GOAL_HALF_W * 1.45);
+        let dx, dz;
+        if (isShot) {
+          dx = goalX - p.x; dz = aimZ - p.z;
+        } else {
+          // Pass to best teammate
+          let best = null, bestScore = -Infinity;
+          for (const mate of state.players) {
+            if (mate.team !== p.team || mate.idx === p.idx || mate.role === 'GK') continue;
+            const d = Math.hypot(mate.x - p.x, mate.z - p.z);
+            const fwd = (mate.x - p.x) * (p.team === 'home' ? 1 : -1);
+            const score = fwd * 1.4 - Math.abs(d - 16);
+            if (score > bestScore) { bestScore = score; best = mate; }
+          }
+          if (best) { dx = best.x - p.x; dz = best.z - p.z; }
+          else { dx = p.dirX; dz = p.dirZ; }
+        }
+        const len = Math.hypot(dx, dz) || 1;
+        dx /= len; dz /= len;
+        const speed = isShot ? 24 + power * 16 : 16 + power * 8;
+        ball.owner = null;
+        ball.vx = dx * speed;
+        ball.vz = dz * speed;
+        ball.vy = isShot ? 2.4 + power * 5.2 : 0.6;
+        ball.spin = (Math.random() - 0.5) * (isShot ? 6.5 : 1.5);
+        ball.kickCD = 0.2;
+        p.kickCD = 0.24;
+        state.lastTouch = p;
+        if (isShot) {
+          if (p.team === 'home') state.homeShots++; else state.awayShots++;
+          state.shake = Math.max(state.shake, 0.25 + power * 0.35);
+        }
+        audio.kick(power);
+      }
+
+      function triggerGoal(side) {
+        if (state.phase !== 'playing') return;
+        state.phase = 'goal';
+        state.goalTimer = 2.3;
+        state.lastScorer = side;
+        state.shake = 0.6;
+        if (side === 'home') state.homeScore++; else state.awayScore++;
+        ui.hudHomeScore.textContent = state.homeScore;
+        ui.hudAwayScore.textContent = state.awayScore;
+        const min = Math.min(90, Math.max(1, Math.floor((state.elapsed / MATCH_SEC) * 90)));
+        const n = NATIONS[side === 'home' ? state.homeId : state.awayId];
+        const scorer = (state.lastTouch && state.lastTouch.team === side) ? state.lastTouch.short : n.xi[10].short;
+        ui.goalSub.textContent = `${min}' ${scorer} • ${n.flag} ${n.name.toUpperCase()}`;
+        ui.goalBanner.classList.remove('hidden');
+        audio.whistle(0.32, false);
+        audio.cheer();
+      }
+
+      function finishMatch() {
+        if (state.mode === 'worldcup' && state.homeScore === state.awayScore && !state.goldenGoal) {
+          state.goldenGoal = true;
+          showToast('GOLDEN GOAL • NEXT GOAL WINS!');
+          audio.whistle(0.28, false);
+          return;
+        }
+        state.phase = 'fulltime';
+        audio.whistle(0.35, true);
+        ui.hud.classList.add('hidden');
+        ui.radarWrap.classList.add('hidden');
+        ui.playerTag.classList.add('hidden');
+        ui.carrierBadge.classList.add('hidden');
+        ui.camBtn.classList.add('hidden');
+        ui.pauseBtn.classList.add('hidden');
+
+        if (state.mode === 'worldcup' && state.wc) {
+          const wc = state.wc;
+          const won = state.homeScore > state.awayScore;
+          const m = getCurrentWcMatch();
+          if (m) {
+            if (m.a === wc.userId) { m.sa = state.homeScore; m.sb = state.awayScore; }
+            else { m.sa = state.awayScore; m.sb = state.homeScore; }
+            m.win = won ? wc.userId : (m.a === wc.userId ? m.b : m.a);
+          }
+          if (wc.round === 0) {
+            wc.qf.forEach((qm) => { if (qm.win === null) simMatch(qm); });
+            wc.sf[0].a = wc.qf[0].win; wc.sf[0].b = wc.qf[1].win;
+            wc.sf[1].a = wc.qf[2].win; wc.sf[1].b = wc.qf[3].win;
+            if (won) wc.round = 1; else wc.eliminated = true;
+          } else if (wc.round === 1) {
+            wc.sf.forEach((sm) => { if (sm.win === null) simMatch(sm); });
+            wc.final.a = wc.sf[0].win; wc.final.b = wc.sf[1].win;
+            if (won) wc.round = 2; else wc.eliminated = true;
+          } else if (wc.round === 2 && won) {
+            launchTrophy(NATIONS[wc.userId]);
+            return;
+          } else {
+            wc.eliminated = true;
+          }
+        }
+
+        const hn = NATIONS[state.homeId], an = NATIONS[state.awayId];
+        ui.ftHomeSwatch.style.background = hn.hex; ui.ftHomeLabel.textContent = `${hn.flag} ${hn.abbr}`; ui.ftHomeScore.textContent = state.homeScore;
+        ui.ftAwaySwatch.style.background = an.hex; ui.ftAwayLabel.textContent = `${an.abbr} ${an.flag}`; ui.ftAwayScore.textContent = state.awayScore;
+        const tot = state.homePoss + state.awayPoss;
+        const hp = Math.round((state.homePoss / tot) * 100);
+        ui.ftPossH.textContent = `${hp}%`; ui.ftPossA.textContent = `${100 - hp}%`;
+        ui.ftPossBarH.style.width = `${hp}%`; ui.ftPossBarA.style.width = `${100 - hp}%`;
+        ui.ftShotsH.textContent = state.homeShots; ui.ftShotsA.textContent = state.awayShots;
+        ui.ftTitle.textContent = state.homeScore > state.awayScore ? 'VICTORY!' : state.homeScore < state.awayScore ? 'DEFEAT' : 'DRAW';
+        ui.fullTimeOverlay.classList.remove('hidden');
+      }
+
+      function stepSimulation(dt) {
+        if (state.toastTimer > 0) {
+          state.toastTimer -= dt;
+          if (state.toastTimer <= 0) ui.toast.classList.add('hidden');
+        }
+        if (state.shake > 0) state.shake = Math.max(0, state.shake - dt * 1.8);
+
+        if (state.phase === 'goal') {
+          state.goalTimer -= dt;
+          if (state.goalTimer <= 0) {
+            ui.goalBanner.classList.add('hidden');
+            if (state.goldenGoal) { finishMatch(); return; }
+            state.phase = 'playing';
+            resetKickoff(state.lastScorer === 'home' ? 'away' : 'home');
+            audio.whistle(0.3, false);
+          }
+          return;
+        }
+        if (state.phase !== 'playing') return;
+
+        if (!state.goldenGoal) {
+          state.elapsed += dt;
+          const gMin = Math.min(90, Math.floor((state.elapsed / MATCH_SEC) * 90));
+          const gSec = Math.min(59, Math.floor((((state.elapsed / MATCH_SEC) * 90) - gMin) * 60));
+          ui.hudClock.textContent = `${String(gMin).padStart(2, '0')}:${String(gSec).padStart(2, '0')}`;
+          if (state.elapsed >= MATCH_SEC) { finishMatch(); return; }
+        } else {
+          ui.hudClock.textContent = 'GG';
+        }
+
+        updateAutoSwitch(dt);
+
+        const ball = state.ball;
+        const active = state.players[state.activeHomeIdx];
+        const cfg = DIFF[state.diff];
+
+        // Shoot charge
+        if (state.charging) {
+          state.charge = Math.min(1, state.charge + dt * 1.35);
+          ui.powerWrap.classList.remove('hidden');
+          ui.powerFill.style.width = `${Math.round(state.charge * 100)}%`;
+        } else {
+          ui.powerWrap.classList.add('hidden');
+        }
+
+        // Player movement & AI
+        for (const p of state.players) {
+          if (p.kickCD > 0) p.kickCD -= dt;
+          if (p.tackleCD > 0) p.tackleCD -= dt;
+          if (p.tackleTimer > 0) p.tackleTimer -= dt;
+
+          const isUser = p.team === 'home' && active && p.idx === active.idx;
+          let tx = p.homeX + ball.x * 0.28;
+          let tz = p.homeZ + ball.z * 0.22;
+          let maxSpd = p.role === 'GK' ? 6.5 : 9.2;
+
+          if (p.team === 'away') maxSpd *= cfg.speed;
+
+          if (isUser) {
+            let ix = 0, iz = 0;
+            if (keys['KeyW'] || keys['ArrowUp']) iz -= 1;
+            if (keys['KeyS'] || keys['ArrowDown']) iz += 1;
+            if (keys['KeyA'] || keys['ArrowLeft']) ix -= 1;
+            if (keys['KeyD'] || keys['ArrowRight']) ix += 1;
+            if (state.camMode === 1) { ix = -ix; iz = -iz; }
+            const len = Math.hypot(ix, iz);
+            if (len > 0) {
+              ix /= len; iz /= len;
+              const sprint = (keys['ShiftLeft'] || keys['ShiftRight']) ? 1.28 : 1;
+              p.vx += (ix * maxSpd * sprint - p.vx) * Math.min(1, dt * 11);
+              p.vz += (iz * maxSpd * sprint - p.vz) * Math.min(1, dt * 11);
+              p.dirX = ix; p.dirZ = iz;
+            } else {
+              p.vx *= Math.pow(0.08, dt);
+              p.vz *= Math.pow(0.08, dt);
+            }
+          } else if (p.role === 'GK') {
+            const gx = p.team === 'home' ? -PITCH_W / 2 + 1.4 : PITCH_W / 2 - 1.4;
+            const gz = Math.max(-GOAL_HALF_W, Math.min(GOAL_HALF_W, ball.z * 0.65));
+            p.vx = (gx - p.x) * 4.5;
+            p.vz = (gz - p.z) * 5.5;
+          } else {
+            const distBall = Math.hypot(ball.x - p.x, ball.z - p.z);
+            const press = p.team === 'away' && (!ball.owner || ball.owner.team === 'home') && distBall < 18;
+            if (press) { tx = ball.x; tz = ball.z; }
+            const dx = tx - p.x, dz = tz - p.z;
+            const d = Math.hypot(dx, dz);
+            if (d > 0.6) {
+              p.vx += ((dx / d) * maxSpd * 0.85 - p.vx) * Math.min(1, dt * 6);
+              p.vz += ((dz / d) * maxSpd * 0.85 - p.vz) * Math.min(1, dt * 6);
+              p.dirX = dx / d; p.dirZ = dz / d;
+            }
+          }
+
+          p.x = Math.max(-PITCH_W / 2 - 1, Math.min(PITCH_W / 2 + 1, p.x + p.vx * dt));
+          p.z = Math.max(-PITCH_H / 2 - 1, Math.min(PITCH_H / 2 + 1, p.z + p.vz * dt));
+          p.animPhase += Math.hypot(p.vx, p.vz) * dt * 1.45;
+
+          // AI actions
+          if (ball.owner === p && p.team === 'away' && p.kickCD <= 0) {
+            const distGoal = Math.abs(PITCH_W / 2 + p.x);
+            if (distGoal < 24 && Math.random() < dt * 2.2 * cfg.react) {
+              kickBall(p, 0.55 + Math.random() * 0.35, true);
+            } else if (Math.random() < dt * 1.1) {
+              kickBall(p, 0.45, false);
+            }
+          }
+        }
+
+        // Ball capture / tackle
+        if (ball.kickCD > 0) ball.kickCD -= dt;
+        if (ball.kickCD <= 0 && ball.y < 1.7) {
+          for (const p of state.players) {
+            if (p.kickCD > 0) continue;
+            if (Math.hypot(p.x - ball.x, p.z - ball.z) < 1.05) {
+              if (!ball.owner) {
+                ball.owner = p;
+                state.lastTouch = p;
+                if (p.team === 'home' && p.role !== 'GK') state.activeHomeIdx = p.idx;
+              } else if (ball.owner.team !== p.team && p.tackleTimer > 0) {
+                ball.owner.kickCD = 0.45;
+                ball.owner = p;
+                state.lastTouch = p;
+                audio.tackle();
+              }
+            }
+          }
+        }
+
+        // Ball physics
+        if (ball.owner) {
+          const o = ball.owner;
+          ball.x = o.x + o.dirX * 0.72;
+          ball.z = o.z + o.dirZ * 0.72;
+          ball.y = BALL_R;
+          ball.vx = o.vx; ball.vz = o.vz; ball.vy = 0;
+          if (o.team === 'home') state.homePoss += dt; else state.awayPoss += dt;
+        } else {
+          ball.x += ball.vx * dt;
+          ball.z += ball.vz * dt;
+          ball.vx += -ball.vz * ball.spin * dt * 0.14;
+          ball.vz += ball.vx * ball.spin * dt * 0.14;
+          ball.vy -= 18 * dt;
+          ball.y += ball.vy * dt;
+          if (ball.y <= BALL_R) {
+            ball.y = BALL_R;
+            if (ball.vy < -2) ball.vy = -ball.vy * 0.45; else ball.vy = 0;
+            ball.vx *= Math.pow(0.45, dt);
+            ball.vz *= Math.pow(0.45, dt);
+          }
+          ball.spin *= Math.pow(0.5, dt);
+
+          // Goal detection
+          if (Math.abs(ball.z) < GOAL_HALF_W && ball.y < GOAL_HEIGHT) {
+            if (ball.x > PITCH_W / 2) { triggerGoal('home'); return; }
+            if (ball.x < -PITCH_W / 2) { triggerGoal('away'); return; }
+          }
+
+          // Touchline bounce
+          if (Math.abs(ball.z) > PITCH_H / 2) {
+            ball.z = Math.sign(ball.z) * (PITCH_H / 2);
+            ball.vz *= -0.65;
+          }
+          if (Math.abs(ball.x) > PITCH_W / 2) {
+            ball.x = Math.sign(ball.x) * (PITCH_W / 2);
+            ball.vx *= -0.65;
+          }
+        }
+
+        // HUD updates
+        const tot = state.homePoss + state.awayPoss;
+        const hp = Math.round((state.homePoss / tot) * 100);
+        ui.hudPossHomeLabel.textContent = `${hp}%`; ui.hudPossAwayLabel.textContent = `${100 - hp}%`;
+        ui.hudPossHomeBar.style.width = `${hp}%`; ui.hudPossAwayBar.style.width = `${100 - hp}%`;
+
+        const carrier = ball.owner || active;
+        if (carrier) {
+          const n = NATIONS[carrier.team === 'home' ? state.homeId : state.awayId];
+          ui.carrierSwatch.style.background = n.hex;
+          ui.carrierMeta.textContent = `${n.flag} ${n.abbr} • ${ball.owner ? 'ON BALL' : 'CONTROL'}`;
+          ui.carrierNum.textContent = `#${carrier.num}`;
+          ui.carrierName.textContent = carrier.captain ? `${carrier.short} (C)` : carrier.short;
+          ui.carrierBadge.classList.remove('hidden');
+        }
+
+        if (active && rendererBackend) {
+          const proj = rendererBackend.projectToScreen(active.x, 3.5, active.z);
+          ui.playerTag.style.left = `${proj.x}px`;
+          ui.playerTag.style.top = `${proj.y}px`;
+          ui.playerTagNum.textContent = `#${active.num}`;
+          ui.playerTagName.textContent = active.captain ? `${active.short} (C)` : active.short;
+          ui.playerTag.classList.toggle('hidden', !proj.visible);
+        }
+
+        // Radar minimap
+        const rg = ui.radarCanvas.getContext('2d');
+        const rw = ui.radarCanvas.width, rh = ui.radarCanvas.height;
+        rg.fillStyle = '#14532d'; rg.fillRect(0, 0, rw, rh);
+        rg.strokeStyle = 'rgba(255,255,255,0.6)'; rg.lineWidth = 1.5;
+        rg.strokeRect(4, 4, rw - 8, rh - 8);
+        rg.beginPath(); rg.moveTo(rw / 2, 4); rg.lineTo(rw / 2, rh - 4); rg.stroke();
+        const hn = NATIONS[state.homeId], an = NATIONS[state.awayId];
+        for (const p of state.players) {
+          const rx = 4 + ((p.x + PITCH_W / 2) / PITCH_W) * (rw - 8);
+          const ry = 4 + ((p.z + PITCH_H / 2) / PITCH_H) * (rh - 8);
+          rg.fillStyle = p.team === 'home' ? hn.hex : an.hex;
+          rg.beginPath(); rg.arc(rx, ry, p.idx === state.activeHomeIdx ? 4.2 : 2.8, 0, Math.PI * 2); rg.fill();
+        }
+        const bx = 4 + ((ball.x + PITCH_W / 2) / PITCH_W) * (rw - 8);
+        const by = 4 + ((ball.z + PITCH_H / 2) / PITCH_H) * (rh - 8);
+        rg.fillStyle = '#ffffff'; rg.beginPath(); rg.arc(bx, by, 3.2, 0, Math.PI * 2); rg.fill();
+      }
+
+      // ============================================================
+      // 7. BRACKET, TROPHY, CONTROLS & BOOT SEQUENCE
+      // ============================================================
+      function renderBracket() {
+        const wc = state.wc;
+        if (!wc) return;
+        const titles = ['QUARTER-FINALS', 'SEMI-FINALS', 'WORLD CUP FINAL'];
+        ui.bracketTitle.textContent = wc.eliminated ? 'TOURNAMENT ENDED' : titles[wc.round];
+
+        const card = (m, label) => {
+          const ta = m.a !== null ? NATIONS[m.a] : null;
+          const tb = m.b !== null ? NATIONS[m.b] : null;
+          const mine = m.a === wc.userId || m.b === wc.userId;
+          return `<div class="rounded-xl border ${mine ? 'border-amber-400/70 bg-amber-500/10' : 'border-white/15 bg-white/5'} p-2.5">
+            <div class="text-[9px] font-black uppercase tracking-widest text-white/45 mb-1">${label}${mine ? ' • YOU' : ''}</div>
+            <div class="flex justify-between text-xs font-bold py-0.5 ${m.win === m.a ? 'text-amber-300' : ''}"><span>${ta ? ta.flag + ' ' + ta.name : 'TBD'}</span><span>${m.sa ?? '-'}</span></div>
+            <div class="flex justify-between text-xs font-bold py-0.5 ${m.win === m.b ? 'text-amber-300' : ''}"><span>${tb ? tb.flag + ' ' + tb.name : 'TBD'}</span><span>${m.sb ?? '-'}</span></div>
+          </div>`;
+        };
+        ui.bracketGrid.innerHTML = `
+          <div class="space-y-2">${wc.qf.map((m, i) => card(m, `QF ${i + 1}`)).join('')}</div>
+          <div class="flex flex-col justify-around gap-3">${wc.sf.map((m, i) => card(m, `SF ${i + 1}`)).join('')}</div>
+          <div class="flex flex-col justify-center">${card(wc.final, 'FINAL')}</div>
+        `;
+        ui.bracketPlayBtn.classList.toggle('hidden', wc.eliminated);
+        if (!wc.eliminated) {
+          const cur = getCurrentWcMatch();
+          const opp = NATIONS[cur.a === wc.userId ? cur.b : cur.a];
+          ui.bracketPlayBtn.textContent = `Play vs ${opp.flag} ${opp.abbr}`;
+        }
+      }
+
+      function openBracket() {
+        state.phase = 'bracket';
+        ui.startOverlay.classList.add('hidden');
+        ui.fullTimeOverlay.classList.add('hidden');
+        renderBracket();
+        ui.bracketOverlay.classList.remove('hidden');
+      }
+
+      function launchTrophy(nation) {
+        state.phase = 'trophy';
+        ui.fullTimeOverlay.classList.add('hidden');
+        ui.trophyTeam.textContent = `${nation.flag} ${nation.name.toUpperCase()}`;
+        const cap = nation.xi.find((p) => p.captain) || nation.xi[10];
+        ui.trophySub.textContent = `Captain ${cap.name} Lifts The World Cup`;
+        ui.trophyOverlay.classList.remove('hidden');
+        audio.cheer();
+
+        const c = ui.confettiCanvas;
+        c.width = window.innerWidth; c.height = window.innerHeight;
+        const g = c.getContext('2d');
+        const parts = Array.from({ length: 120 }, () => ({
+          x: Math.random() * c.width, y: -Math.random() * c.height,
+          vx: (Math.random() - 0.5) * 3, vy: 2 + Math.random() * 4,
+          s: 6 + Math.random() * 6, col: ['#facc15', '#22c55e', '#38bdf8', '#f8fafc'][Math.floor(Math.random() * 4)]
+        }));
+        (function loop() {
+          if (state.phase !== 'trophy') return;
+          g.clearRect(0, 0, c.width, c.height);
+          for (const p of parts) {
+            p.x += p.vx; p.y += p.vy;
+            if (p.y > c.height) { p.y = -10; p.x = Math.random() * c.width; }
+            g.fillStyle = p.col; g.fillRect(p.x, p.y, p.s, p.s * 0.6);
+          }
+          requestAnimationFrame(loop);
+        })();
+      }
+
+      function startMatch() {
+        audio.unlock();
+        if (state.mode === 'quick') {
+          state.awayId = Number(ui.opponentSelect.value);
+          if (state.awayId === state.homeId) state.awayId = (state.homeId + 1) % NATIONS.length;
+        }
+        state.homeScore = 0; state.awayScore = 0;
+        state.homeShots = 0; state.awayShots = 0;
+        state.homePoss = 1; state.awayPoss = 1;
+        state.elapsed = 0; state.goldenGoal = false; state.lastTouch = null;
+        state.phase = 'playing';
+
+        const hn = NATIONS[state.homeId], an = NATIONS[state.awayId];
+        ui.hudHomeSwatch.style.background = hn.hex; ui.hudHomeAbbr.textContent = `${hn.flag} ${hn.abbr}`; ui.hudHomeScore.textContent = '0';
+        ui.hudAwaySwatch.style.background = an.hex; ui.hudAwayAbbr.textContent = `${an.abbr} ${an.flag}`; ui.hudAwayScore.textContent = '0';
+        ui.hudRendererTag.textContent = rendererBackend ? rendererBackend.name : 'READY';
+        ui.hudCamTag.textContent = `CAM: ${CAM_NAMES[state.camMode]}`;
+        ui.hudWcTag.classList.toggle('hidden', state.mode !== 'worldcup');
+        if (state.mode === 'worldcup' && state.wc) {
+          ui.hudWcTag.textContent = `★ WC ${['QF', 'SF', 'FINAL'][state.wc.round]}`;
+        }
+
+        ui.startOverlay.classList.add('hidden');
+        ui.bracketOverlay.classList.add('hidden');
+        ui.pauseOverlay.classList.add('hidden');
+        ui.fullTimeOverlay.classList.add('hidden');
+        ui.goalBanner.classList.add('hidden');
+        ui.hud.classList.remove('hidden');
+        ui.radarWrap.classList.remove('hidden');
+        ui.camBtn.classList.remove('hidden');
+        ui.pauseBtn.classList.remove('hidden');
+
+        spawnPlayers();
+        resetKickoff('home');
+        audio.whistle(0.4, false);
+      }
+
+      function cycleCamera() {
+        state.camMode = (state.camMode + 1) % CAM_NAMES.length;
+        ui.hudCamTag.textContent = `CAM: ${CAM_NAMES[state.camMode]}`;
+        showToast(`Camera: ${CAM_NAMES[state.camMode]}`);
+      }
+
+      function toggleAutoSwitch() {
+        state.autoSwitch = !state.autoSwitch;
+        ui.hudAutoSwitchBtn.textContent = `AUTO-SWITCH: ${state.autoSwitch ? 'ON' : 'OFF'} (U)`;
+        showToast(`Auto-Switch ${state.autoSwitch ? 'Enabled' : 'Disabled'}`);
+      }
+
+      function returnToMenu() {
+        state.phase = 'menu';
+        ui.hud.classList.add('hidden');
+        ui.radarWrap.classList.add('hidden');
+        ui.playerTag.classList.add('hidden');
+        ui.carrierBadge.classList.add('hidden');
+        ui.camBtn.classList.add('hidden');
+        ui.pauseBtn.classList.add('hidden');
+        ui.pauseOverlay.classList.add('hidden');
+        ui.fullTimeOverlay.classList.add('hidden');
+        ui.bracketOverlay.classList.add('hidden');
+        ui.trophyOverlay.classList.add('hidden');
+        ui.startOverlay.classList.remove('hidden');
+      }
+
+      // Wire buttons
+      document.querySelectorAll('.mode-btn').forEach((b) => {
+        b.addEventListener('click', () => {
+          document.querySelectorAll('.mode-btn').forEach((x) => x.classList.remove('active'));
+          b.classList.add('active');
+          state.mode = b.dataset.mode;
+          ui.opponentWrap.classList.toggle('hidden', state.mode !== 'quick');
+          ui.enterBtn.textContent = state.mode === 'worldcup' ? 'Enter World Cup' : 'Kick Off 11v11';
+        });
+      });
+      document.querySelectorAll('.diff-btn').forEach((b) => {
+        b.addEventListener('click', () => {
+          document.querySelectorAll('.diff-btn').forEach((x) => x.classList.remove('active'));
+          b.classList.add('active');
+          state.diff = b.dataset.diff;
+        });
+      });
+      ui.enterBtn.addEventListener('click', () => {
+        if (state.mode === 'worldcup') { state.wc = createBracket(state.homeId); openBracket(); }
+        else startMatch();
+      });
+      ui.bracketPlayBtn.addEventListener('click', () => {
+        const m = getCurrentWcMatch();
+        if (!m) return;
+        state.awayId = m.a === state.wc.userId ? m.b : m.a;
+        startMatch();
+      });
+      ui.bracketMenuBtn.addEventListener('click', returnToMenu);
+      ui.trophyMenuBtn.addEventListener('click', returnToMenu);
+      ui.ftMenuBtn.addEventListener('click', returnToMenu);
+      ui.ftContinueBtn.addEventListener('click', () => {
+        if (state.mode === 'worldcup' && state.wc) openBracket();
+        else startMatch();
+      });
+      ui.pauseBtn.addEventListener('click', () => {
+        if (state.phase === 'playing') { state.phase = 'paused'; ui.pauseOverlay.classList.remove('hidden'); }
+      });
+      ui.resumeBtn.addEventListener('click', () => {
+        state.phase = 'playing'; ui.pauseOverlay.classList.add('hidden');
+      });
+      ui.restartBtn.addEventListener('click', startMatch);
+      ui.pauseMenuBtn.addEventListener('click', returnToMenu);
+      ui.camBtn.addEventListener('click', cycleCamera);
+      ui.hudAutoSwitchBtn.addEventListener('click', toggleAutoSwitch);
+      ui.muteBtn.addEventListener('click', () => {
+        const m = audio.toggleMute();
+        ui.muteBtn.textContent = m ? 'Audio: OFF' : 'Audio: ON';
+      });
+
+      // Keyboard controls
+      window.addEventListener('keydown', (e) => {
+        if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Tab'].includes(e.code)) e.preventDefault();
+        keys[e.code] = true;
+        if (e.repeat) return;
+        if (e.code === 'KeyC') cycleCamera();
+        if (e.code === 'KeyU') toggleAutoSwitch();
+        if (e.code === 'KeyQ' || e.code === 'Tab') manualSwitch();
+        if (e.code === 'Escape') {
+          if (state.phase === 'playing') { state.phase = 'paused'; ui.pauseOverlay.classList.remove('hidden'); }
+          else if (state.phase === 'paused') { state.phase = 'playing'; ui.pauseOverlay.classList.add('hidden'); }
+        }
+        if (state.phase === 'playing') {
+          const active = state.players[state.activeHomeIdx];
+          if (e.code === 'Space' || e.code === 'KeyJ' || e.code === 'KeyZ') {
+            if (state.ball.owner && state.ball.owner.team === 'home') kickBall(state.ball.owner, 0.55, false);
+            else manualSwitch();
+          }
+          if (e.code === 'KeyK' || e.code === 'KeyX') {
+            if (state.ball.owner && state.ball.owner.team === 'home') state.charging = true;
+          }
+          if (e.code === 'KeyE' && active && active.tackleCD <= 0) {
+            active.tackleTimer = 0.34; active.tackleCD = 0.9;
+            active.vx += active.dirX * 12; active.vz += active.dirZ * 12;
+            audio.tackle();
+          }
+        }
+      });
+      window.addEventListener('keyup', (e) => {
+        keys[e.code] = false;
+        if ((e.code === 'KeyK' || e.code === 'KeyX') && state.charging) {
+          state.charging = false;
+          if (state.ball.owner && state.ball.owner.team === 'home') {
+            kickBall(state.ball.owner, Math.max(0.25, state.charge), true);
+          }
+          state.charge = 0;
+        }
+      });
+
+      // Dual-CDN Three.js loader with guaranteed Canvas2D fallback
+      function loadScript(src, timeoutMs = 4500) {
+        return new Promise((resolve, reject) => {
+          const s = document.createElement('script');
+          s.src = src;
+          s.async = true;
+          const timer = setTimeout(() => reject(new Error('Timeout loading ' + src)), timeoutMs);
+          s.onload = () => { clearTimeout(timer); resolve(); };
+          s.onerror = () => { clearTimeout(timer); reject(new Error('Failed loading ' + src)); };
+          document.head.appendChild(s);
+        });
+      }
+
+      async function boot() {
+        buildNationUI();
+        spawnPlayers();
+        resetKickoff('home');
+
+        if (bootStatusEl) bootStatusEl.textContent = 'Loading 3D...';
+        try {
+          if (!window.THREE) {
+            try {
+              await loadScript('https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js');
+            } catch (_) {
+              await loadScript('https://unpkg.com/three@0.128.0/build/three.min.js');
+            }
+          }
+          rendererBackend = createThreeBackend();
+        } catch (err) {
+          reportError(err);
+        }
+
+        if (!rendererBackend) {
+          rendererBackend = createCanvas2DBackend();
+        }
+        rendererBackend.rebuildPlayers(state.players);
+        if (bootStatusEl) bootStatusEl.textContent = rendererBackend.name;
+
+        window.addEventListener('resize', () => {
+          if (rendererBackend) rendererBackend.resize();
+          if (state.phase === 'trophy') {
+            ui.confettiCanvas.width = window.innerWidth;
+            ui.confettiCanvas.height = window.innerHeight;
+          }
+        });
+
+        let last = performance.now();
+        function frame(now) {
+          const dt = Math.min(0.05, (now - last) / 1000);
+          last = now;
+          try {
+            stepSimulation(dt);
+            rendererBackend.render(dt, now * 0.001);
+          } catch (err) {
+            reportError(err);
+          }
+          requestAnimationFrame(frame);
+        }
+        requestAnimationFrame(frame);
+      }
+
+      if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', boot);
+      } else {
+        boot();
+      }
+    })();
+  </script>
+</body>
+</html>
